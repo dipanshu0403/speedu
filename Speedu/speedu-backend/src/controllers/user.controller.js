@@ -60,13 +60,33 @@ exports.signup = async (req, res) => {
     const isExist = await UserModel.findOne({ email: normalizedEmail });
 
     if (isExist) {
-      return res.status(409).json({
-        success: false,
-        message: "User already exists with this email",
+      if (!isExist.otp) {
+        return res.status(409).json({
+          success: false,
+          message: "User already exists with this email",
+        });
+      }
+
+      if (isExist.role !== role) {
+        return res.status(403).json({
+          success: false,
+          message: "Invalid role for this user",
+        });
+      }
+
+      const otpPayload = createOtpPayload(generateOtp(6));
+      await sendOtpToUser(normalizedEmail, otpPayload.otp);
+      await UserModel.updateOne({ _id: isExist._id }, otpPayload);
+
+      return res.status(200).json({
+        success: true,
+        message: "OTP sent successfully. Please verify to continue.",
+        data: otpResponseData(isExist),
       });
     }
 
     const otpPayload = createOtpPayload(generateOtp(6));
+    await sendOtpToUser(normalizedEmail, otpPayload.otp);
 
     const user = await UserModel.create({
       email: normalizedEmail,
@@ -74,8 +94,6 @@ exports.signup = async (req, res) => {
       ...otpPayload,
       isProfileCompleted: false,
     });
-
-    await sendOtpToUser(normalizedEmail, otpPayload.otp);
 
     logger.info(`New user created: ${user._id} with email: ${normalizedEmail}`);
 
@@ -142,8 +160,8 @@ exports.login = async (req, res) => {
     }
 
     const otpPayload = createOtpPayload(generateOtp(6));
-    await UserModel.updateOne({ email: normalizedEmail }, otpPayload);
     await sendOtpToUser(normalizedEmail, otpPayload.otp);
+    await UserModel.updateOne({ _id: user._id }, otpPayload);
 
     logger.info(`User login OTP sent: ${user._id} with email: ${normalizedEmail}`);
 
